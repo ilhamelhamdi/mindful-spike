@@ -15,8 +15,6 @@ class Pauser(
     private val wallClock: Boolean,
     goHome: () -> Unit,
     onSnoozed: (pkg: String) -> Unit,
-    /** The polling service may only start activities while it has a visible overlay. */
-    private val needsOverlayBridge: Boolean,
 ) {
     private val prefs = Prefs(service)
     private val handler = Handler(Looper.getMainLooper())
@@ -34,10 +32,12 @@ class Pauser(
             overlay.show(pkg, eventTime, source)
             return
         }
-        if (needsOverlayBridge) {
-            overlay.show(pkg, eventTime, source, style = "bridge")
-            PauseActivity.onShown = { overlay.hide("bridge_done") }
-        }
+        // Overlay first, then the activity behind it. Why both:
+        //  - the overlay appears in ~100 ms, the activity took 1-3 s on the Redmi (it waits for TikTok's launch animation);
+        //  - only the activity makes Android pause TikTok's video and sound;
+        //  - the polling service may only start activities while it has a visible overlay window.
+        overlay.show(pkg, eventTime, source, style = "bridge")
+        PauseActivity.onShown = { overlay.hide("bridge_done") }
         val requestedAt = SystemClock.uptimeMillis()
         service.startActivity(PauseActivity.intent(service, pkg, eventTime, wallClock, source))
         // Android drops blocked background activity starts silently, so check for ourselves.
@@ -46,6 +46,11 @@ class Pauser(
                 SpikeLog.append(service, "pause_activity_not_shown", pkg, "after_ms=2000")
             }
         }, 2_000L)
+    }
+
+    /** Put the overlay on top of everything, e.g. over TikTok's floating LIVE player that sits above PauseActivity. */
+    fun coverWithOverlay(pkg: String, eventTime: Long, source: String) {
+        if (!overlay.isShowing) overlay.show(pkg, eventTime, source, style = "cover")
     }
 
     fun hide(reason: String) = overlay.hide(reason)

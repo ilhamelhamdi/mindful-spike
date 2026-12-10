@@ -22,6 +22,11 @@ class PauseActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (PauseState.isSuppressed()) {
+            // The user already tapped Close on the fast overlay before this screen arrived.
+            finish()
+            return
+        }
         pkg = intent.getStringExtra(EXTRA_PKG).orEmpty()
         val eventTime = intent.getLongExtra(EXTRA_EVENT_TIME, 0L)
         val wallClock = intent.getBooleanExtra(EXTRA_WALL_CLOCK, false)
@@ -52,6 +57,7 @@ class PauseActivity : Activity() {
         PauseState.activityVisible = true
         PauseState.activityLastResumedAt = SystemClock.uptimeMillis()
         onShown?.invoke()
+        onShown = null
     }
 
     @Deprecated("Back = close the app, not 'go back into TikTok'.")

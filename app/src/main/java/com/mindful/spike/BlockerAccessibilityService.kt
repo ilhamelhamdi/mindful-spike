@@ -39,8 +39,7 @@ class BlockerAccessibilityService : AccessibilityService() {
                 currentFg = null
                 performGlobalAction(GLOBAL_ACTION_HOME)
             },
-            onSnoozed = { handler.postDelayed(::recheckAfterSnooze, PauseState.SNOOZE_MS + 100) },
-            needsOverlayBridge = false, // accessibility services may start activities from the background
+            onSnoozed = { scheduleSnoozeRecheck() },
         )
         val imes = getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
         ignored = setOf(packageName, "com.android.systemui") + imes
@@ -64,26 +63,48 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (pkg in ignored) return
         currentFg = pkg
         if (pkg in prefs.targets) {
-            if (!prefs.isSnoozed()) pauser.show(pkg, eventTime, "a11y_state")
+            // While snoozed, remember to come back: TikTok sends no new event when the minute simply runs out.
+            if (prefs.isSnoozed()) scheduleSnoozeRecheck() else pauser.show(pkg, eventTime, "a11y_state")
         } else if (pauser.isShowing) {
             pauser.hide("left_to:$pkg")
         }
     }
 
-    /** Bypass check: a target app visible in a split-screen half or a floating window never becomes "the" front window. */
-    private fun checkAllVisibleWindows(eventTime: Long) {
-        if (pauser.isShowing || prefs.isSnoozed() || PauseState.isSuppressed()) return
+    /** Target app windows currently on screen, including split-screen halves, floating windows and picture-in-picture. */
+    private fun visibleTargetWindows(): List<Pair<String, AccessibilityWindowInfo>> {
         val targets = prefs.targets
-        val visible = windows
+        return windows
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .mapNotNull { it.root?.packageName?.toString() }
-        val hit = visible.firstOrNull { it in targets } ?: return
-        pauser.show(hit, eventTime, "a11y_windows")
+            .mapNotNull { w -> w.root?.packageName?.toString()?.takeIf { it in targets }?.let { it to w } }
     }
 
-    private fun recheckAfterSnooze() {
-        val pkg = currentFg ?: return
-        if (pkg in prefs.targets && !prefs.isSnoozed()) pauser.show(pkg, SystemClock.uptimeMillis(), "a11y_snooze_expired")
+    /**
+     * Bypass check: a target app in a split-screen half or a floating window never becomes "the"
+     * front window. Also catches TikTok LIVE's floating mini player, which keeps playing on top of
+     * our pause screen (seen on the Redmi): we cover it with the overlay.
+     */
+    private fun checkAllVisibleWindows(eventTime: Long) {
+        if (prefs.isSnoozed() || PauseState.isSuppressed()) return
+        val hits = visibleTargetWindows()
+        if (hits.isEmpty()) return
+        val pip = hits.firstOrNull { it.second.isInPictureInPictureMode }
+        when {
+            pip != null && PauseState.activityVisible -> pauser.coverWithOverlay(pip.first, eventTime, "a11y_pip")
+            !pauser.isShowing -> pauser.show(hits.first().first, eventTime, if (pip != null) "a11y_pip" else "a11y_windows")
+        }
+    }
+
+    private val snoozeRecheck = Runnable {
+        if (prefs.isSnoozed()) return@Runnable
+        val visible = visibleTargetWindows().firstOrNull()?.first
+        val pkg = visible ?: currentFg?.takeIf { it in prefs.targets } ?: return@Runnable
+        pauser.show(pkg, SystemClock.uptimeMillis(), "a11y_snooze_expired")
+    }
+
+    private fun scheduleSnoozeRecheck() {
+        handler.removeCallbacks(snoozeRecheck)
+        val remaining = (prefs.snoozeUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        handler.postDelayed(snoozeRecheck, remaining + 100L)
     }
 
     override fun onInterrupt() {

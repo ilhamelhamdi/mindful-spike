@@ -70,7 +70,6 @@ class PollingService : Service() {
                 startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             },
             onSnoozed = {}, // the poll loop re-checks every tick, see checkUsageEvents
-            needsOverlayBridge = true,
         )
         lastHandledEventTs = System.currentTimeMillis()
         SpikeLog.append(this, "poll_service_create")
