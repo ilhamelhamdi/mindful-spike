@@ -49,17 +49,27 @@ class PauseActivity : Activity() {
                     this@PauseActivity, "pause_shown", pkg,
                     "style=activity;source=$source;total_ms=${drawnAt - eventTime};detect_ms=${createdAt - eventTime};draw_ms=${drawnAt - createdAt}",
                 )
-                // Remove the fast overlay only once this screen's first frame is actually on the
-                // display (a couple of frames after pre-draw). Removing it in onResume, as before,
-                // exposed a blank/TikTok frame in between: the flicker Hamdi saw.
-                root.postDelayed({
-                    onShown?.invoke()
-                    onShown = null
-                }, 80L)
+                // Safety net in case the OEM never reports the window as fully shown.
+                root.postDelayed(::releaseOverlay, 600L)
                 return true
             }
         })
         setContentView(root)
+    }
+
+    /**
+     * Called when our window is fully on screen (its enter transition finished). Only then is it
+     * safe to remove the fast overlay on top. Removing it earlier (onResume, or just after the first
+     * draw) showed a short blank frame between the two identical pages, as Hamdi saw on HyperOS.
+     */
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        releaseOverlay()
+    }
+
+    private fun releaseOverlay() {
+        onShown?.invoke()
+        onShown = null
     }
 
     override fun onResume() {

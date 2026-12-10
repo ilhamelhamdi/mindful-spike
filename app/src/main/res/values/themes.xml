@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Pause screen theme. The window background is the same navy as the pause UI and
+      there's no preview ("starting window") or open animation, so the screen is never
+      blank or half-faded while it replaces the fast overlay.
+    -->
+    <style name="PauseTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/pause_bg</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <color name="pause_bg">#121826</color>
+</resources>
