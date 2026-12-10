@@ -49,6 +49,13 @@ class PauseActivity : Activity() {
                     this@PauseActivity, "pause_shown", pkg,
                     "style=activity;source=$source;total_ms=${drawnAt - eventTime};detect_ms=${createdAt - eventTime};draw_ms=${drawnAt - createdAt}",
                 )
+                // Remove the fast overlay only once this screen's first frame is actually on the
+                // display (a couple of frames after pre-draw). Removing it in onResume, as before,
+                // exposed a blank/TikTok frame in between: the flicker Hamdi saw.
+                root.postDelayed({
+                    onShown?.invoke()
+                    onShown = null
+                }, 80L)
                 return true
             }
         })
@@ -59,8 +66,6 @@ class PauseActivity : Activity() {
         super.onResume()
         PauseState.activityVisible = true
         PauseState.activityLastResumedAt = SystemClock.uptimeMillis()
-        onShown?.invoke()
-        onShown = null
     }
 
     @Deprecated("Back = close the app, not 'go back into TikTok'.")
