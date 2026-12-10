@@ -70,6 +70,11 @@
                 android:value="Detects when the user opens an app they chose to limit and shows a pause screen." />
         </service>
 
+        <service
+            android:name=".HealthCheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

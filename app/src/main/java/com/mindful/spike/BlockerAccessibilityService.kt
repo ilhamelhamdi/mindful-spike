@@ -44,6 +44,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         val imes = getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
         ignored = setOf(packageName, "com.android.systemui") + imes
         SpikeLog.append(this, "a11y_connected", value = "mode=${prefs.mode}")
+        Health.clearWarning(this)
         handler.post(heartbeat)
     }
 
@@ -113,6 +114,7 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         SpikeLog.append(this, "a11y_unbind")
+        if (prefs.mode == Prefs.MODE_A11Y) Health.warn(this, "Accessibility was switched off")
         handler.removeCallbacks(heartbeat)
         if (::pauser.isInitialized) pauser.hide("service_unbind")
         return super.onUnbind(intent)

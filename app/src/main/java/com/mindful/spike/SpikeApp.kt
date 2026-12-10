@@ -7,5 +7,6 @@ class SpikeApp : Application() {
         super.onCreate()
         // One line per process start. Count these after 48h: each one after the first is a kill + restart.
         SpikeLog.append(this, "process_start", value = "mode=${Prefs(this).mode}")
+        Health.schedulePeriodic(this)
     }
 }

@@ -13,7 +13,7 @@ class Pauser(
     private val service: Service,
     windowType: Int,
     private val wallClock: Boolean,
-    goHome: () -> Unit,
+    private val goHome: () -> Unit,
     onSnoozed: (pkg: String) -> Unit,
 ) {
     private val prefs = Prefs(service)
@@ -40,12 +40,17 @@ class Pauser(
         PauseActivity.onShown = { overlay.hide("bridge_done") }
         val requestedAt = SystemClock.uptimeMillis()
         service.startActivity(PauseActivity.intent(service, pkg, eventTime, wallClock, source))
-        // Android drops blocked background activity starts silently, so check for ourselves.
+        // Android (and Xiaomi's "pop-up windows in background" switch) drop blocked activity
+        // starts silently. If our screen hasn't arrived after 1 s, TikTok is still playing under
+        // the overlay, so fall back to sending the user home, which pauses TikTok for sure.
         handler.postDelayed({
             if (PauseState.activityLastResumedAt < requestedAt) {
-                SpikeLog.append(service, "pause_activity_not_shown", pkg, "after_ms=2000")
+                SpikeLog.append(service, "pause_activity_not_shown", pkg, "fallback=home")
+                PauseState.suppressBriefly()
+                goHome()
+                overlay.hide("fallback_home")
             }
-        }, 2_000L)
+        }, 1_000L)
     }
 
     /** Put the overlay on top of everything, e.g. over TikTok's floating LIVE player that sits above PauseActivity. */

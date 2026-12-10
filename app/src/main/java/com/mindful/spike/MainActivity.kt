@@ -1,7 +1,6 @@
 package com.mindful.spike
 
 import android.app.Activity
-import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Typeface
@@ -9,7 +8,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
-import android.os.Process
 import android.provider.Settings
 import android.text.InputType
 import android.view.View
@@ -118,6 +116,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Health.check(this, "app_opened")
         refresh()
     }
 
@@ -132,31 +131,14 @@ class MainActivity : Activity() {
         val pm = getSystemService(PowerManager::class.java)
         fun mark(ok: Boolean) = if (ok) "✅" else "❌"
         status.text = buildString {
-            appendLine("${mark(isA11yEnabled())} A: Accessibility service enabled")
-            appendLine("${mark(hasUsageAccess())} B: Usage access")
+            appendLine("${mark(Health.isA11yEnabled(this@MainActivity))} A: Accessibility service enabled")
+            appendLine("${mark(Health.hasUsageAccess(this@MainActivity))} B: Usage access")
             appendLine("${mark(Settings.canDrawOverlays(this@MainActivity))} B: Display over other apps")
             appendLine("${mark(pm.isIgnoringBatteryOptimizations(packageName))} Battery optimisation ignored")
             appendLine("Active mode: ${prefs.mode}, pause style: ${prefs.pauseStyle}")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
         }
         logView.text = SpikeLog.read(this).lines().takeLast(80).reversed().joinToString("\n")
-    }
-
-    private fun isA11yEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        val me = ComponentName(this, BlockerAccessibilityService::class.java).flattenToString()
-        return enabled.split(":").any { it.equals(me, ignoreCase = true) }
-    }
-
-    private fun hasUsageAccess(): Boolean {
-        val ops = getSystemService(AppOpsManager::class.java)
-        val mode = if (Build.VERSION.SDK_INT >= 29) {
-            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
-        } else {
-            @Suppress("DEPRECATION")
-            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
-        }
-        return mode == AppOpsManager.MODE_ALLOWED
     }
 
     /** OEM screens are private and move between versions, so try the known ones and fall back to App info. */

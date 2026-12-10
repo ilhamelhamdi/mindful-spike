@@ -22,8 +22,11 @@ class PauseActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (PauseState.isSuppressed()) {
-            // The user already tapped Close on the fast overlay before this screen arrived.
+        val requestedAt = intent.getLongExtra(EXTRA_REQUESTED_AT, 0L)
+        if (PauseState.isSuppressed() || SystemClock.uptimeMillis() - requestedAt > 3_000L) {
+            // Either the user already tapped Close on the fast overlay, or the OEM delivered
+            // this screen so late (we saw 9 s and 69 s on HyperOS) that it would pop up out of nowhere.
+            SpikeLog.append(this, "pause_activity_dropped", value = "late_ms=${SystemClock.uptimeMillis() - requestedAt}")
             finish()
             return
         }
@@ -93,6 +96,7 @@ class PauseActivity : Activity() {
         private const val EXTRA_EVENT_TIME = "event_time"
         private const val EXTRA_WALL_CLOCK = "wall_clock"
         private const val EXTRA_SOURCE = "source"
+        private const val EXTRA_REQUESTED_AT = "requested_at"
 
         /** Called once the activity is on screen; the polling service uses it to drop its bridge overlay. */
         @Volatile var onShown: (() -> Unit)? = null
@@ -103,6 +107,7 @@ class PauseActivity : Activity() {
                 .putExtra(EXTRA_EVENT_TIME, eventTime)
                 .putExtra(EXTRA_WALL_CLOCK, wallClock)
                 .putExtra(EXTRA_SOURCE, source)
+                .putExtra(EXTRA_REQUESTED_AT, SystemClock.uptimeMillis())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
     }
 }
