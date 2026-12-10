@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_description">Spike build. Detects when an app you chose (for example TikTok) comes to the front and shows a pause screen. It does not read the text on your screen.</string>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Only two event types: "a window/activity came to the front" and "the set of
+  windows on screen changed" (split screen, floating windows). We never read
+  text or click anything, which keeps CPU use low and stays inside Play's
+  "no autonomous actions" rule.
+  isAccessibilityTool=false: this app is not for people with disabilities, so
+  Play requires us to say so and show a prominent disclosure instead.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/a11y_description"
+    android:isAccessibilityTool="false"
+    android:notificationTimeout="0" />
