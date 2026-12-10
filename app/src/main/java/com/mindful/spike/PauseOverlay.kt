@@ -1,42 +1,46 @@
 package com.mindful.spike
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.os.SystemClock
-import android.view.Gravity
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
 
 /**
- * The pause screen, drawn as a full-screen window on top of the blocked app.
+ * Pause style "overlay": a full-screen window drawn on top of the blocked app.
  *
- * Why a window and not an Activity? Since Android 10, apps can't freely start
- * activities from the background. An overlay window avoids that rule:
- *  - the AccessibilityService uses TYPE_ACCESSIBILITY_OVERLAY (no extra permission),
- *  - the polling service uses TYPE_APPLICATION_OVERLAY ("Display over other apps").
+ * Finding from the first Redmi test: the app underneath is NOT paused by this, so
+ * TikTok's video and sound keep going behind the window. As a mitigation we grab
+ * audio focus, which well-behaved players answer by pausing. Compare with the
+ * "activity" style, which makes Android pause TikTok properly.
  *
- * @param clock the same clock the detection event's timestamp uses, so latency = clock() - eventTime.
+ * Window types: the AccessibilityService uses TYPE_ACCESSIBILITY_OVERLAY (no extra
+ * permission); the polling service uses TYPE_APPLICATION_OVERLAY ("Display over other apps").
  */
 class PauseOverlay(
     private val ctx: Context,
     private val windowType: Int,
     private val clock: () -> Long,
     private val goHome: () -> Unit,
-    private val onSnoozed: (pkg: String) -> Unit = {},
+    private val onSnoozed: (pkg: String) -> Unit,
 ) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
+    private val audio = ctx.getSystemService(AudioManager::class.java)
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
+        .setOnAudioFocusChangeListener { }
+        .build()
     private var view: View? = null
 
     val isShowing get() = view != null
 
-    fun show(pkg: String, eventTime: Long, source: String) {
+    /** @param style label written to the log, so overlay-only and overlay-bridge runs can be told apart. */
+    fun show(pkg: String, eventTime: Long, source: String, style: String = "overlay") {
         if (view != null) return
         val detectedAt = clock()
         val root = buildView(pkg)
@@ -47,7 +51,7 @@ class PauseOverlay(
                 val drawnAt = clock()
                 SpikeLog.append(
                     ctx, "pause_shown", pkg,
-                    "source=$source;total_ms=${drawnAt - eventTime};detect_ms=${detectedAt - eventTime};draw_ms=${drawnAt - detectedAt}",
+                    "style=$style;source=$source;total_ms=${drawnAt - eventTime};detect_ms=${detectedAt - eventTime};draw_ms=${drawnAt - detectedAt}",
                 )
                 return true
             }
@@ -62,6 +66,8 @@ class PauseOverlay(
         try {
             wm.addView(root, lp)
             view = root
+            val focus = audio.requestAudioFocus(focusRequest)
+            SpikeLog.append(ctx, "audio_focus", pkg, "granted=${focus == AudioManager.AUDIOFOCUS_REQUEST_GRANTED}")
         } catch (e: Exception) {
             // Typically: overlay permission missing, or the OEM blocked it. Worth knowing during the test.
             SpikeLog.append(ctx, "pause_failed", pkg, e.javaClass.simpleName + ":" + e.message?.replace(",", ";"))
@@ -72,69 +78,33 @@ class PauseOverlay(
         val v = view ?: return
         view = null
         runCatching { wm.removeView(v) }
+        audio.abandonAudioFocusRequest(focusRequest)
         SpikeLog.append(ctx, "pause_hidden", value = reason)
     }
 
     private fun buildView(pkg: String): View {
-        val title = TextView(ctx).apply {
-            text = "Pause sebentar."
-            textSize = 30f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        val close = {
+            PauseState.suppressBriefly()
+            goHome()
+            hide("user_closed")
         }
-        val subtitle = TextView(ctx).apply {
-            text = "You opened $pkg.\nTake one breath. Still want to go in?"
-            textSize = 16f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-            setPadding(0, 24, 0, 48)
-        }
-        val close = Button(ctx).apply {
-            text = "Close the app"
-            setOnClickListener {
-                SpikeLog.append(ctx, "user_closed", pkg)
-                goHome()
-                hide("user_closed")
-            }
-        }
-        val proceed = Button(ctx).apply {
-            text = "Continue for 1 minute"
-            setOnClickListener {
-                SpikeLog.append(ctx, "user_snoozed", pkg)
-                Prefs(ctx).snoozeUntil = SystemClock.elapsedRealtime() + SNOOZE_MS
-                hide("user_snoozed")
-                onSnoozed(pkg)
-            }
-        }
-        val column = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(64, 64, 64, 64)
-            addView(title)
-            addView(subtitle)
-            addView(close)
-            addView(proceed)
-        }
+        val content = PauseUi.build(ctx, pkg, onClose = close, onSnooze = {
+            hide("user_snoozed")
+            onSnoozed(pkg)
+        })
         // Back button on the overlay counts as "close the app" instead of dismissing the pause.
         return object : FrameLayout(ctx) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
                     SpikeLog.append(ctx, "user_back", pkg)
-                    goHome()
-                    hide("user_back")
+                    close()
                     return true
                 }
                 return super.dispatchKeyEvent(event)
             }
         }.apply {
-            setBackgroundColor(Color.rgb(18, 24, 38))
-            addView(column, FrameLayout.LayoutParams(-1, -1))
+            addView(content, FrameLayout.LayoutParams(-1, -1))
             isFocusableInTouchMode = true
         }
-    }
-
-    companion object {
-        /** Shared with the detectors, which re-check when the snooze runs out. */
-        const val SNOOZE_MS = 60_000L
     }
 }

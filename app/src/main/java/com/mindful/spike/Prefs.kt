@@ -26,6 +26,11 @@ class Prefs(ctx: Context) {
         get() = sp.getLong("poll_ms", 1000L)
         set(value) = sp.edit().putLong("poll_ms", value.coerceIn(100L, 10_000L)).apply()
 
+    /** How the pause is shown: STYLE_ACTIVITY (TikTok gets paused) or STYLE_OVERLAY (window on top, TikTok keeps running). */
+    var pauseStyle: String
+        get() = sp.getString("pause_style", STYLE_ACTIVITY)!!
+        set(value) = sp.edit().putString("pause_style", value).apply()
+
     /** "Continue for 1 minute" sets this; compared against elapsedRealtime so clock changes can't extend it. */
     var snoozeUntil: Long
         get() = sp.getLong("snooze_until", 0L)
@@ -37,5 +42,7 @@ class Prefs(ctx: Context) {
         const val MODE_OFF = "off"
         const val MODE_A11Y = "a11y"
         const val MODE_POLL = "poll"
+        const val STYLE_ACTIVITY = "activity"
+        const val STYLE_OVERLAY = "overlay"
     }
 }

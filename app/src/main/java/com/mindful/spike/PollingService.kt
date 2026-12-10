@@ -28,7 +28,7 @@ class PollingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var prefs: Prefs
     private lateinit var usm: UsageStatsManager
-    private lateinit var overlay: PauseOverlay
+    private lateinit var pauser: Pauser
     private var lastHandledEventTs = 0L
     private var polling = false
     /** Last app seen in front, so we can pause it again when a snooze runs out while the user is still inside. */
@@ -62,13 +62,15 @@ class PollingService : Service() {
         super.onCreate()
         prefs = Prefs(this)
         usm = getSystemService(UsageStatsManager::class.java)
-        // UsageEvents timestamps are wall-clock, so the overlay measures with the same clock.
-        overlay = PauseOverlay(
-            this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, System::currentTimeMillis,
+        // UsageEvents timestamps are wall-clock, so the pause screen measures with the same clock.
+        pauser = Pauser(
+            this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, wallClock = true,
             goHome = {
                 currentFg = null // don't re-pause in the gap before the launcher's own event arrives
                 startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             },
+            onSnoozed = {}, // the poll loop re-checks every tick, see checkUsageEvents
+            needsOverlayBridge = true,
         )
         lastHandledEventTs = System.currentTimeMillis()
         SpikeLog.append(this, "poll_service_create")
@@ -133,19 +135,19 @@ class PollingService : Service() {
         }
         if (latestPkg == null) {
             val fg = currentFg
-            if (fg != null && fg in prefs.targets && !prefs.isSnoozed() && !overlay.isShowing) {
-                overlay.show(fg, now, "poll_snooze_expired")
+            if (fg != null && fg in prefs.targets && !prefs.isSnoozed() && !pauser.isShowing) {
+                pauser.show(fg, now, "poll_snooze_expired")
             }
             return
         }
         val pkg: String = latestPkg
         lastHandledEventTs = latestTs
-        if (pkg == packageName) return
+        if (pkg == packageName) return // our own PauseActivity
         currentFg = pkg
         if (pkg in prefs.targets) {
-            if (!prefs.isSnoozed()) overlay.show(pkg, latestTs, "poll_${prefs.pollIntervalMs}ms")
-        } else if (overlay.isShowing) {
-            overlay.hide("left_to:$pkg")
+            if (!prefs.isSnoozed()) pauser.show(pkg, latestTs, "poll_${prefs.pollIntervalMs}ms")
+        } else if (pauser.isShowing) {
+            pauser.hide("left_to:$pkg")
         }
     }
 
@@ -159,7 +161,7 @@ class PollingService : Service() {
         SpikeLog.append(this, "poll_service_destroy")
         handler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(screenReceiver) }
-        overlay.hide("service_destroy")
+        pauser.hide("service_destroy")
         super.onDestroy()
     }
 

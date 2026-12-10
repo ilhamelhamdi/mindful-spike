@@ -51,6 +51,22 @@ class MainActivity : Activity() {
         group.setOnCheckedChangeListener { _, checkedId -> setMode(modes[checkedId - 1000].first) }
         col.addView(group)
 
+        col.addView(TextView(this).apply { text = "Pause style" })
+        val styles = listOf(
+            Prefs.STYLE_ACTIVITY to "Screen (TikTok gets paused, default)",
+            Prefs.STYLE_OVERLAY to "Overlay window (TikTok keeps running behind)",
+        )
+        val styleGroup = RadioGroup(this)
+        styles.forEachIndexed { i, (style, label) ->
+            styleGroup.addView(RadioButton(this).apply { id = 2000 + i; text = label; isChecked = prefs.pauseStyle == style })
+        }
+        styleGroup.setOnCheckedChangeListener { _, checkedId ->
+            prefs.pauseStyle = styles[checkedId - 2000].first
+            SpikeLog.append(this, "style_set", value = prefs.pauseStyle)
+            refresh()
+        }
+        col.addView(styleGroup)
+
         col.addView(header("3. Apps to pause (package names, comma separated)"))
         val targets = EditText(this).apply { setText(prefs.targets.joinToString(",")); textSize = 13f }
         col.addView(targets)
@@ -120,7 +136,8 @@ class MainActivity : Activity() {
             appendLine("${mark(hasUsageAccess())} B: Usage access")
             appendLine("${mark(Settings.canDrawOverlays(this@MainActivity))} B: Display over other apps")
             appendLine("${mark(pm.isIgnoringBatteryOptimizations(packageName))} Battery optimisation ignored")
-            appendLine("Active mode: ${prefs.mode}   Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
+            appendLine("Active mode: ${prefs.mode}, pause style: ${prefs.pauseStyle}")
+            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
         }
         logView.text = SpikeLog.read(this).lines().takeLast(80).reversed().joinToString("\n")
     }

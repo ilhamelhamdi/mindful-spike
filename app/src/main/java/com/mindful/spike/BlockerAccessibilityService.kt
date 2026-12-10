@@ -17,7 +17,7 @@ import android.view.inputmethod.InputMethodManager
 class BlockerAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var prefs: Prefs
-    private lateinit var overlay: PauseOverlay
+    private lateinit var pauser: Pauser
     /** Packages that come to the front but should neither trigger nor dismiss the pause (keyboard, status bar, us). */
     private var ignored: Set<String> = emptySet()
     /** Last app seen in front, so we can pause it again when a snooze runs out while the user is still inside. */
@@ -32,14 +32,15 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         prefs = Prefs(this)
-        // AccessibilityEvent.eventTime uses the uptimeMillis clock, so the overlay must too.
-        overlay = PauseOverlay(
-            this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, SystemClock::uptimeMillis,
+        // AccessibilityEvent.eventTime uses the uptimeMillis clock, so the pause screen measures with it too.
+        pauser = Pauser(
+            this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, wallClock = false,
             goHome = {
                 currentFg = null
                 performGlobalAction(GLOBAL_ACTION_HOME)
             },
-            onSnoozed = { handler.postDelayed(::recheckAfterSnooze, PauseOverlay.SNOOZE_MS + 100) },
+            onSnoozed = { handler.postDelayed(::recheckAfterSnooze, PauseState.SNOOZE_MS + 100) },
+            needsOverlayBridge = false, // accessibility services may start activities from the background
         )
         val imes = getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
         ignored = setOf(packageName, "com.android.systemui") + imes
@@ -63,26 +64,26 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (pkg in ignored) return
         currentFg = pkg
         if (pkg in prefs.targets) {
-            if (!prefs.isSnoozed()) overlay.show(pkg, eventTime, "a11y_state")
-        } else if (overlay.isShowing) {
-            overlay.hide("left_to:$pkg")
+            if (!prefs.isSnoozed()) pauser.show(pkg, eventTime, "a11y_state")
+        } else if (pauser.isShowing) {
+            pauser.hide("left_to:$pkg")
         }
     }
 
     /** Bypass check: a target app visible in a split-screen half or a floating window never becomes "the" front window. */
     private fun checkAllVisibleWindows(eventTime: Long) {
-        if (overlay.isShowing || prefs.isSnoozed()) return
+        if (pauser.isShowing || prefs.isSnoozed() || PauseState.isSuppressed()) return
         val targets = prefs.targets
         val visible = windows
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .mapNotNull { it.root?.packageName?.toString() }
         val hit = visible.firstOrNull { it in targets } ?: return
-        overlay.show(hit, eventTime, "a11y_windows")
+        pauser.show(hit, eventTime, "a11y_windows")
     }
 
     private fun recheckAfterSnooze() {
         val pkg = currentFg ?: return
-        if (pkg in prefs.targets && !prefs.isSnoozed()) overlay.show(pkg, SystemClock.uptimeMillis(), "a11y_snooze_expired")
+        if (pkg in prefs.targets && !prefs.isSnoozed()) pauser.show(pkg, SystemClock.uptimeMillis(), "a11y_snooze_expired")
     }
 
     override fun onInterrupt() {
@@ -92,7 +93,7 @@ class BlockerAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         SpikeLog.append(this, "a11y_unbind")
         handler.removeCallbacks(heartbeat)
-        if (::overlay.isInitialized) overlay.hide("service_unbind")
+        if (::pauser.isInitialized) pauser.hide("service_unbind")
         return super.onUnbind(intent)
     }
 }
