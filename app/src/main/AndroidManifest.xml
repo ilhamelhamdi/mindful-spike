@@ -30,6 +30,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:excludeFromRecents="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -39,7 +40,11 @@
 
         <!-- Pause style "activity". Own task so "Continue" falls back to TikTok and it never shows in Recents. -->
         <!--
-          Three processes, because HyperOS kills the process of any task swiped away in Recents:
+          Finding (Dec 11): swiping ANY of our cards in Recents makes HyperOS kill ALL our processes,
+          and Android restarts the accessibility service with a growing back-off (1.5 s, 4.5 s, 17 s,
+          64 s...). So the real defence is: never have a card in Recents to swipe (excludeFromRecents,
+          and PauseActivity removes its task as soon as the user leaves it) + ask users to lock us in Recents.
+          The process split below still helps on OEMs that kill per task.
             main      = settings screen (MainActivity)
             :pause    = the pause screen (it shows up in Recents while visible)
             :blocker  = accessibility/polling services. Never has a task, so it survives swipes.
@@ -47,6 +52,7 @@
         <activity
             android:name=".PauseActivity"
             android:process=":pause"
+            android:autoRemoveFromRecents="true"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"

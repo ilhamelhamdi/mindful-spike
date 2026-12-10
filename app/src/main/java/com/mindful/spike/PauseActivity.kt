@@ -91,6 +91,20 @@ class PauseActivity : Activity() {
         closeTargetApp()
     }
 
+    /**
+     * The user is leaving without our buttons (most likely opening Recents). Remove our task right
+     * now, so there is no Mindful card in Recents to swipe away: on HyperOS that swipe kills the
+     * whole app, blocker included. TikTok stays covered because the detector re-pauses it as soon
+     * as it comes back to the front.
+     */
+    override fun onPause() {
+        super.onPause()
+        if (!leftByButton && !isFinishing) {
+            SpikeLog.append(this, "pause_hidden", value = "left_via_recents_or_gesture")
+            finishAndRemoveTask()
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         Pauser.PauseEvents.send(this, Pauser.PauseEvents.STOPPED)
