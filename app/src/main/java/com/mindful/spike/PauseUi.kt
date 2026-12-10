@@ -3,6 +3,7 @@ package com.mindful.spike
 import android.content.Context
 import android.graphics.Color
 import android.os.SystemClock
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -11,7 +12,14 @@ import android.widget.TextView
 
 /** The pause screen's look, shared by the overlay and the activity style so only the mechanism differs. */
 object PauseUi {
-    fun build(ctx: Context, pkg: String, onClose: () -> Unit, onSnooze: () -> Unit): View {
+    /**
+     * Same theme for both styles. A service's Context has no theme, so without this the overlay
+     * drew old-style buttons and the hand-off to PauseActivity looked like a different screen.
+     */
+    private fun themed(ctx: Context): Context = ContextThemeWrapper(ctx, android.R.style.Theme_DeviceDefault_NoActionBar)
+
+    fun build(base: Context, pkg: String, onClose: () -> Unit, onSnooze: () -> Unit): View {
+        val ctx = themed(base)
         val title = TextView(ctx).apply {
             text = "Pause sebentar."
             textSize = 30f
