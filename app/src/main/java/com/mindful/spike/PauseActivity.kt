@@ -15,6 +15,11 @@ import android.view.ViewTreeObserver
  * Starting an activity from the background is restricted since Android 10. Accessibility
  * services are exempt. The polling service is only allowed while it has a visible overlay
  * window, so it shows the overlay first as a bridge (see Pauser).
+ *
+ * It runs in its own ":pause" process. HyperOS kills the process of a task you swipe away in
+ * Recents; when this screen lived in the blocker's process, swiping it away killed the blocker
+ * too and TikTok was free for 2 to 20 s (Hamdi's bypass). Now only this screen dies. Because of
+ * the separate process it talks to the blocker through broadcasts (Pauser.PauseEvents).
  */
 class PauseActivity : Activity() {
     private var pkg = ""
@@ -23,9 +28,9 @@ class PauseActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val requestedAt = intent.getLongExtra(EXTRA_REQUESTED_AT, 0L)
-        if (PauseState.isSuppressed() || SystemClock.uptimeMillis() - requestedAt > 3_000L) {
-            // Either the user already tapped Close on the fast overlay, or the OEM delivered
-            // this screen so late (we saw 9 s and 69 s on HyperOS) that it would pop up out of nowhere.
+        if (SystemClock.uptimeMillis() - requestedAt > 3_000L) {
+            // The OEM delivered this screen so late (we saw 9 s and 69 s on HyperOS) that it
+            // would pop up out of nowhere.
             SpikeLog.append(this, "pause_activity_dropped", value = "late_ms=${SystemClock.uptimeMillis() - requestedAt}")
             finish()
             return
@@ -67,15 +72,17 @@ class PauseActivity : Activity() {
         releaseOverlay()
     }
 
+    private var overlayReleased = false
+
     private fun releaseOverlay() {
-        onShown?.invoke()
-        onShown = null
+        if (overlayReleased) return
+        overlayReleased = true
+        Pauser.PauseEvents.send(this, Pauser.PauseEvents.FULLY_SHOWN)
     }
 
     override fun onResume() {
         super.onResume()
-        PauseState.activityVisible = true
-        PauseState.activityLastResumedAt = SystemClock.uptimeMillis()
+        Pauser.PauseEvents.send(this, Pauser.PauseEvents.RESUMED)
     }
 
     @Deprecated("Back = close the app, not 'go back into TikTok'.")
@@ -86,7 +93,7 @@ class PauseActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        PauseState.activityVisible = false
+        Pauser.PauseEvents.send(this, Pauser.PauseEvents.STOPPED)
         // User left some other way (home gesture, recents): don't leave a stale pause behind.
         if (!isFinishing) {
             SpikeLog.append(this, "pause_hidden", value = "activity_stopped")
@@ -96,7 +103,7 @@ class PauseActivity : Activity() {
 
     private fun closeTargetApp() {
         leftByButton = true
-        PauseState.suppressBriefly()
+        Pauser.PauseEvents.send(this, Pauser.PauseEvents.CLOSED)
         startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
@@ -112,9 +119,6 @@ class PauseActivity : Activity() {
         private const val EXTRA_WALL_CLOCK = "wall_clock"
         private const val EXTRA_SOURCE = "source"
         private const val EXTRA_REQUESTED_AT = "requested_at"
-
-        /** Called once the activity is on screen; the polling service uses it to drop its bridge overlay. */
-        @Volatile var onShown: (() -> Unit)? = null
 
         fun intent(ctx: Context, pkg: String, eventTime: Long, wallClock: Boolean, source: String): Intent =
             Intent(ctx, PauseActivity::class.java)

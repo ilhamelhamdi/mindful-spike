@@ -2,7 +2,10 @@ package com.mindful.spike
 
 import android.os.SystemClock
 
-/** In-memory state shared by the detectors and the pause screens (all run in one process). */
+/**
+ * In-memory state of the blocker process (":blocker"). PauseActivity runs in another process
+ * (":pause"), so it reports to us with broadcasts (see Pauser.PauseEvents) instead of touching this directly.
+ */
 object PauseState {
     const val SNOOZE_MS = 60_000L
 

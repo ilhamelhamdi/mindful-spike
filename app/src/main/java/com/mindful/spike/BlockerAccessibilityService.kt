@@ -91,7 +91,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         val pip = hits.firstOrNull { it.second.isInPictureInPictureMode }
         when {
             pip != null && PauseState.activityVisible -> pauser.coverWithOverlay(pip.first, eventTime, "a11y_pip")
-            !pauser.isShowing -> pauser.show(hits.first().first, eventTime, if (pip != null) "a11y_pip" else "a11y_windows")
+            else -> pauser.show(hits.first().first, eventTime, if (pip != null) "a11y_pip" else "a11y_windows")
         }
     }
 
@@ -116,7 +116,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         SpikeLog.append(this, "a11y_unbind")
         if (prefs.mode == Prefs.MODE_A11Y) Health.warn(this, "Accessibility was switched off")
         handler.removeCallbacks(heartbeat)
-        if (::pauser.isInitialized) pauser.hide("service_unbind")
+        if (::pauser.isInitialized) pauser.release()
         return super.onUnbind(intent)
     }
 }

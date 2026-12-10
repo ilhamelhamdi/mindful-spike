@@ -160,7 +160,7 @@ class PollingService : Service() {
         SpikeLog.append(this, "poll_service_destroy")
         handler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(screenReceiver) }
-        pauser.hide("service_destroy")
+        pauser.release()
         super.onDestroy()
     }
 

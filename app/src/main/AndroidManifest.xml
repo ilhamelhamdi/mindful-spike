@@ -39,13 +39,14 @@
 
         <!-- Pause style "activity". Own task so "Continue" falls back to TikTok and it never shows in Recents. -->
         <!--
-          Everything that blocks runs in a separate ":blocker" process. Closing Mindful from
-          Recents kills the process of the settings screen (MainActivity); on HyperOS that
-          took the blocker down with it and TikTok was unblocked for 1 to 20 s.
+          Three processes, because HyperOS kills the process of any task swiped away in Recents:
+            main      = settings screen (MainActivity)
+            :pause    = the pause screen (it shows up in Recents while visible)
+            :blocker  = accessibility/polling services. Never has a task, so it survives swipes.
         -->
         <activity
             android:name=".PauseActivity"
-            android:process=":blocker"
+            android:process=":pause"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
