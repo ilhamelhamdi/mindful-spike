@@ -2,41 +2,73 @@ package com.mindful.spike
 
 import android.content.Context
 import android.os.SystemClock
+import java.io.File
+import java.util.Properties
 
-/** Tiny settings store shared by the screen and both detectors. */
+/**
+ * Tiny settings store shared by the screen and both detectors.
+ *
+ * Why not SharedPreferences? The blocker now runs in its own process (":blocker", see the
+ * manifest) so that closing the app from Recents doesn't kill it. SharedPreferences caches
+ * values per process and wouldn't see changes made by the settings screen. A small
+ * properties file that is re-read when its timestamp changes works across processes.
+ */
 class Prefs(ctx: Context) {
-    private val sp = ctx.applicationContext.getSharedPreferences("spike", Context.MODE_PRIVATE)
+    private val file = File(ctx.applicationContext.filesDir, "spike.properties")
 
     /** Package names to pause. TikTok ships under several names depending on region. */
     var targets: Set<String>
         get() {
             val defaults = "com.zhiliaoapp.musically,com.ss.android.ugc.trill," +
                 "com.zhiliaoapp.musically.go,com.instagram.android,com.google.android.youtube"
-            return sp.getString("targets", defaults)!!
-                .split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            return get("targets", defaults).split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         }
-        set(value) = sp.edit().putString("targets", value.joinToString(",")).apply()
+        set(value) = put("targets", value.joinToString(","))
 
     /** Which detector is active: MODE_OFF, MODE_A11Y or MODE_POLL. Only one at a time, so measurements don't mix. */
     var mode: String
-        get() = sp.getString("mode", MODE_OFF)!!
-        set(value) = sp.edit().putString("mode", value).apply()
+        get() = get("mode", MODE_OFF)
+        set(value) = put("mode", value)
 
     var pollIntervalMs: Long
-        get() = sp.getLong("poll_ms", 1000L)
-        set(value) = sp.edit().putLong("poll_ms", value.coerceIn(100L, 10_000L)).apply()
+        get() = get("poll_ms", "1000").toLong()
+        set(value) = put("poll_ms", value.coerceIn(100L, 10_000L).toString())
 
     /** How the pause is shown: STYLE_ACTIVITY (TikTok gets paused) or STYLE_OVERLAY (window on top, TikTok keeps running). */
     var pauseStyle: String
-        get() = sp.getString("pause_style", STYLE_ACTIVITY)!!
-        set(value) = sp.edit().putString("pause_style", value).apply()
+        get() = get("pause_style", STYLE_ACTIVITY)
+        set(value) = put("pause_style", value)
 
     /** "Continue for 1 minute" sets this; compared against elapsedRealtime so clock changes can't extend it. */
     var snoozeUntil: Long
-        get() = sp.getLong("snooze_until", 0L)
-        set(value) = sp.edit().putLong("snooze_until", value).apply()
+        get() = get("snooze_until", "0").toLong()
+        set(value) = put("snooze_until", value.toString())
 
     fun isSnoozed() = SystemClock.elapsedRealtime() < snoozeUntil
+
+    private fun get(key: String, default: String): String = load().getProperty(key, default)
+
+    private fun put(key: String, value: String) {
+        synchronized(Prefs) {
+            val props = load().clone() as Properties
+            props.setProperty(key, value)
+            // Write to a temp file then rename, so the other process never reads a half-written file.
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.outputStream().use { props.store(it, null) }
+            tmp.renameTo(file)
+            cached = props
+            cachedModified = file.lastModified()
+        }
+    }
+
+    private fun load(): Properties = synchronized(Prefs) {
+        val modified = file.lastModified()
+        if (modified != cachedModified || cached == null) {
+            cached = Properties().apply { if (file.exists()) file.inputStream().use { load(it) } }
+            cachedModified = modified
+        }
+        cached!!
+    }
 
     companion object {
         const val MODE_OFF = "off"
@@ -44,5 +76,9 @@ class Prefs(ctx: Context) {
         const val MODE_POLL = "poll"
         const val STYLE_ACTIVITY = "activity"
         const val STYLE_OVERLAY = "overlay"
+
+        // Per-process cache, refreshed when the file's timestamp changes.
+        private var cached: Properties? = null
+        private var cachedModified = -1L
     }
 }

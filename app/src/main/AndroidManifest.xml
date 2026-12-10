@@ -38,8 +38,14 @@
         </activity>
 
         <!-- Pause style "activity". Own task so "Continue" falls back to TikTok and it never shows in Recents. -->
+        <!--
+          Everything that blocks runs in a separate ":blocker" process. Closing Mindful from
+          Recents kills the process of the settings screen (MainActivity); on HyperOS that
+          took the blocker down with it and TikTok was unblocked for 1 to 20 s.
+        -->
         <activity
             android:name=".PauseActivity"
+            android:process=":blocker"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
@@ -49,6 +55,7 @@
         <!-- Approach A: AccessibilityService. -->
         <service
             android:name=".BlockerAccessibilityService"
+            android:process=":blocker"
             android:exported="false"
             android:label="Mindful Spike blocker"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -63,6 +70,7 @@
         <!-- Approach B: foreground service polling UsageStatsManager. -->
         <service
             android:name=".PollingService"
+            android:process=":blocker"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
