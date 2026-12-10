@@ -44,6 +44,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         val imes = getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
         ignored = setOf(packageName, "com.android.systemui") + imes
         SpikeLog.append(this, "a11y_connected", value = "mode=${prefs.mode}")
+        goForeground()
         Health.clearWarning(this)
         handler.post(heartbeat)
     }
@@ -106,6 +107,32 @@ class BlockerAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(snoozeRecheck)
         val remaining = (prefs.snoozeUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
         handler.postDelayed(snoozeRecheck, remaining + 100L)
+    }
+
+    /**
+     * Experiment (pattern from the open-source Curbox blocker): also be a foreground service,
+     * with a permanent notification. That raises our process priority, which may make HyperOS
+     * spare us when the user swipes our card in Recents.
+     */
+    private fun goForeground() {
+        val channelId = "spike"
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel(channelId, "Blocker running", android.app.NotificationManager.IMPORTANCE_LOW))
+        val notification = android.app.Notification.Builder(this, channelId)
+            .setContentTitle("Mindful Spike is protecting your focus")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setOngoing(true)
+            .build()
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                startForeground(3, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(3, notification)
+            }
+            SpikeLog.append(this, "a11y_foreground", value = "ok")
+        } catch (e: Exception) {
+            SpikeLog.append(this, "a11y_foreground", value = "failed:" + e.javaClass.simpleName)
+        }
     }
 
     override fun onInterrupt() {

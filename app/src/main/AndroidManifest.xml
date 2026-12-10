@@ -62,6 +62,7 @@
         <!-- Approach A: AccessibilityService. -->
         <service
             android:name=".BlockerAccessibilityService"
+            android:foregroundServiceType="specialUse"
             android:process=":blocker"
             android:exported="false"
             android:label="Mindful Spike blocker"
@@ -69,6 +70,9 @@
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the user's chosen app limits active." />
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_config" />
